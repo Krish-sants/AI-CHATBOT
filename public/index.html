@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Claude Chatbot</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0f0f0f;
+      color: #e8e8e8;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid #222;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    header .dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: #7c6aff;
+    }
+
+    header h1 { font-size: 16px; font-weight: 600; color: #fff; }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      scroll-behavior: smooth;
+    }
+
+    .msg {
+      max-width: 720px;
+      line-height: 1.6;
+      font-size: 15px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: #2a2a3a;
+      border: 1px solid #3a3a4a;
+      border-radius: 16px 16px 4px 16px;
+      padding: 12px 16px;
+      max-width: 60%;
+    }
+
+    .msg.assistant {
+      align-self: flex-start;
+      padding: 4px 0;
+    }
+
+    .msg.assistant .label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #7c6aff;
+      margin-bottom: 6px;
+    }
+
+    .msg.assistant .text { color: #e8e8e8; }
+
+    .msg.error { color: #ff6b6b; font-size: 14px; align-self: flex-start; }
+
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      opacity: 0.4;
+    }
+
+    .empty-state .icon { font-size: 40px; }
+    .empty-state p { font-size: 16px; }
+
+    #input-area {
+      padding: 16px 24px;
+      border-top: 1px solid #222;
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    #user-input {
+      flex: 1;
+      background: #1a1a1a;
+      border: 1px solid #333;
+      border-radius: 12px;
+      color: #e8e8e8;
+      font-size: 15px;
+      font-family: inherit;
+      padding: 12px 16px;
+      resize: none;
+      outline: none;
+      max-height: 160px;
+      overflow-y: auto;
+      transition: border-color 0.2s;
+    }
+
+    #user-input:focus { border-color: #7c6aff; }
+    #user-input::placeholder { color: #555; }
+
+    #send-btn {
+      background: #7c6aff;
+      border: none;
+      border-radius: 10px;
+      color: #fff;
+      cursor: pointer;
+      padding: 12px 20px;
+      font-size: 15px;
+      font-weight: 600;
+      transition: background 0.2s, opacity 0.2s;
+      white-space: nowrap;
+    }
+
+    #send-btn:hover:not(:disabled) { background: #6655ee; }
+    #send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .thinking {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      padding: 4px 0;
+    }
+
+    .thinking span {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #7c6aff;
+      animation: bounce 1.2s infinite;
+    }
+
+    .thinking span:nth-child(2) { animation-delay: 0.2s; }
+    .thinking span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+      40% { transform: translateY(-6px); opacity: 1; }
+    }
+
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="dot"></div>
+  <h1>Claude Chatbot</h1>
+</header>
+
+<div id="messages">
+  <div class="empty-state" id="empty-state">
+    <div class="icon">💬</div>
+    <p>Start a conversation</p>
+  </div>
+</div>
+
+<div id="input-area">
+  <textarea
+    id="user-input"
+    rows="1"
+    placeholder="Message Claude..."
+    autofocus
+  ></textarea>
+  <button id="send-btn">Send</button>
+</div>
+
+<script>
+  const messagesEl = document.getElementById('messages');
+  const inputEl = document.getElementById('user-input');
+  const sendBtn = document.getElementById('send-btn');
+  const emptyState = document.getElementById('empty-state');
+
+  const history = [];
+
+  function autoResize() {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + 'px';
+  }
+
+  inputEl.addEventListener('input', autoResize);
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  });
+
+  sendBtn.addEventListener('click', send);
+
+  function appendMessage(role, content) {
+    emptyState.style.display = 'none';
+    const div = document.createElement('div');
+    div.className = `msg ${role}`;
+
+    if (role === 'assistant') {
+      div.innerHTML = `<div class="label">Claude</div><div class="text"></div>`;
+      messagesEl.appendChild(div);
+      return div.querySelector('.text');
+    } else {
+      div.textContent = content;
+      messagesEl.appendChild(div);
+      return div;
+    }
+  }
+
+  function appendThinking() {
+    emptyState.style.display = 'none';
+    const div = document.createElement('div');
+    div.className = 'msg assistant';
+    div.innerHTML = `
+      <div class="label">Claude</div>
+      <div class="thinking">
+        <span></span><span></span><span></span>
+      </div>`;
+    messagesEl.appendChild(div);
+    return div;
+  }
+
+  function scrollToBottom() {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  async function send() {
+    const text = inputEl.value.trim();
+    if (!text || sendBtn.disabled) return;
+
+    appendMessage('user', text);
+    history.push({ role: 'user', content: text });
+
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+    sendBtn.disabled = true;
+    scrollToBottom();
+
+    const thinking = appendThinking();
+    scrollToBottom();
+
+    try {
+      const resp = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: history }),
+      });
+
+      thinking.remove();
+      const textEl = appendMessage('assistant', '');
+      let fullText = '';
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const data = line.slice(6);
+          if (data === '[DONE]') break;
+
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed.error) {
+              textEl.textContent = 'Error: ' + parsed.error;
+              break;
+            }
+            if (parsed.text) {
+              fullText += parsed.text;
+              textEl.textContent = fullText;
+              scrollToBottom();
+            }
+          } catch {}
+        }
+      }
+
+      if (fullText) {
+        history.push({ role: 'assistant', content: fullText });
+      }
+    } catch (err) {
+      thinking.remove();
+      const errDiv = document.createElement('div');
+      errDiv.className = 'msg error';
+      errDiv.textContent = 'Connection error: ' + err.message;
+      messagesEl.appendChild(errDiv);
+    } finally {
+      sendBtn.disabled = false;
+      inputEl.focus();
+      scrollToBottom();
+    }
+  }
+</script>
+</body>
+</html>
